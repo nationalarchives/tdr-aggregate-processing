@@ -2,11 +2,12 @@ package uk.gov.nationalarchives.aggregate.processing
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock._
-import com.github.tomakehurst.wiremock.stubbing.StubMapping
+import com.github.tomakehurst.wiremock.stubbing.{Scenario, StubMapping}
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.time.{Millis, Seconds, Span}
 import org.scalatest.{BeforeAndAfterAll, BeforeAndAfterEach}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.AssetProcessingType
 import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.{CompletedValue, InProgressValue, StatusValue}
 
 import java.util.UUID
@@ -73,6 +74,7 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
 
   override def beforeEach(): Unit = {
     setupSsmServer()
+    wiremockGraphqlServer.resetScenarios()
   }
 
   override def afterEach(): Unit = {
@@ -119,8 +121,14 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
       .willReturn(okJson("""{"data": {"updateClientSideDraftMetadataFileName": 1}}""".stripMargin))
   )
 
-  def mockGraphQlGetConsignmentResponse(uploadStatusValue: StatusValue = CompletedValue, clientChecksStatusValue: StatusValue = InProgressValue): StubMapping = {
-    val consignmentId = UUID.randomUUID()
+  val scenarioName = "Upload status changes"
+  val uploadChecked = "Upload checked"
+
+  def mockGraphQlGetConsignmentResponse(
+      uploadStatusValue: StatusValue = CompletedValue,
+      clientChecksStatusValue: StatusValue = InProgressValue,
+      consignmentId: UUID = UUID.randomUUID()
+  ): StubMapping = {
     val userId = UUID.randomUUID()
 
     val getConsignmentResponse: String = {
@@ -152,10 +160,59 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
          |}""".stripMargin
     }
 
+    val assetProcessingStatusResponse: String = {
+      s"""{
+         |  "data": {
+         |    "getConsignment": {
+         |      "consignmentid": "$consignmentId",
+         |      "userid": "$userId",
+         |      "consignmentReference": "Consignment-Ref",
+         |      "transferringBodyName": "transferringBodyName",
+         |      "consignmentStatuses": [
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "Upload",
+         |          "value": "${uploadStatusValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        },
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "ClientChecks",
+         |          "value": "${clientChecksStatusValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        },
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "${AssetProcessingType.id}",
+         |          "value": "${InProgressValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        }
+         |      ]
+         |    }
+         |  }
+         |}""".stripMargin
+    }
+
+    wiremockGraphqlServer.stubFor(
+      post(urlEqualTo(graphQlPath))
+        .inScenario(scenarioName)
+        .whenScenarioStateIs(Scenario.STARTED)
+        .withRequestBody(containing("getConsignment"))
+        .willReturn(okJson(getConsignmentResponse))
+        .willSetStateTo(uploadChecked)
+    )
+
     wiremockGraphqlServer.stubFor(
       post(urlEqualTo(graphQlPath))
         .withRequestBody(containing("getConsignment"))
-        .willReturn(okJson(getConsignmentResponse))
+        .inScenario(scenarioName)
+        .whenScenarioStateIs(uploadChecked)
+        .willReturn(
+          okJson(assetProcessingStatusResponse)
+        )
     )
   }
 

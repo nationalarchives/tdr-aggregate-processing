@@ -6,6 +6,7 @@ import com.typesafe.scalalogging.Logger
 import graphql.codegen.AddConsignmentStatus.{addConsignmentStatus => acs}
 import graphql.codegen.AddFilesAndMetadata.{addFilesAndMetadata => afm}
 import graphql.codegen.GetConsignment.{getConsignment => gc}
+import graphql.codegen.GetConsignmentStatus.{getConsignmentStatus => getStatus}
 import graphql.codegen.UpdateClientSideDraftMetadataFileName.{updateClientSideDraftMetadataFileName => ucsdmfn}
 import graphql.codegen.UpdateConsignmentStatus.{updateConsignmentStatus => ucs}
 import graphql.codegen.UpdateParentFolder.{updateParentFolder => upf}
@@ -18,6 +19,7 @@ import org.slf4j.{Logger => UnderlyingLogger}
 import sangria.ast.Document
 import sttp.client3.{HttpURLConnectionBackend, Identity, SttpBackend}
 import uk.gov.nationalarchives.aggregate.processing.ExternalServiceSpec
+import uk.gov.nationalarchives.aggregate.processing.config.ApplicationConfig.graphQlApiUrl
 import uk.gov.nationalarchives.tdr.keycloak.{KeycloakUtils, TdrKeycloakDeployment}
 import uk.gov.nationalarchives.tdr.{GraphQLClient, GraphQlResponse}
 
@@ -38,6 +40,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
   private val getConsignmentClient = mock[GraphQLClient[gc.Data, gc.Variables]]
   private val updateParentFolderClient = mock[GraphQLClient[upf.Data, upf.Variables]]
   private val updateDraftMetadataFileNameClient = mock[GraphQLClient[ucsdmfn.Data, ucsdmfn.Variables]]
+  private val getConsignmentStatusClient = mock[GraphQLClient[getStatus.Data, getStatus.Variables]]
 
   "addClientSideMetadata" should "add client side metadata with the given arguments" in {
     val mockLogger = mock[UnderlyingLogger]
@@ -50,7 +53,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -108,7 +112,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -133,7 +138,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -186,7 +192,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -211,7 +218,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -251,7 +259,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -290,7 +299,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -346,7 +356,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -371,7 +382,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,
@@ -426,7 +438,8 @@ class GraphQlApiSpec extends ExternalServiceSpec {
       addFilesAndMetadataClient,
       getConsignmentClient,
       updateParentFolderClient,
-      updateDraftMetadataFileNameClient
+      updateDraftMetadataFileNameClient,
+      getConsignmentStatusClient
     )(
       Logger(mockLogger),
       tdrKeycloakDeployment,

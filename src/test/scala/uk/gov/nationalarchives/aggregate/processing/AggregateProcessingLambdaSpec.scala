@@ -67,7 +67,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
     s"'handleRequest' with asset source $assetSource" should "process all valid messages in SQS event" in {
       val metadata = metadataJsonString(matchId, defaultFileSize, consignmentId, None, None)
       mockBaseResponses(metadataObjectKey, metadata, assetSource, recordObjectKey)
-      mockGraphQlGetConsignmentResponse()
+      mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
 
       val mockContext = mock[Context]
 
@@ -84,10 +84,11 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       validateMetadataReadRequests(numberOfRequests = 2, metadataObjectKey = metadataObjectKey)
       validateTriggerStepFunctionRequests(numberOfRequests = 2)
       validatePublishSnsMessageRequests(numberOfRequests = 2)
-      validatePersistenceRequests(10)
+      validatePersistenceRequests(16)
       validateErrorBucketPutRequests(numberOfErrors = 0)
       validateGetTaggingRequests(metadataObjectKey, 4, recordObjectKey, 0)
       validatePutTaggingRequests(metadataObjectKey, 2, recordObjectKey, 0, defaultPutTagsBodyXml())
+
     }
 
     s"'handleRequest' with asset source $assetSource" should "process all valid messages in SQS event correctly when transfer state incorrect" in {

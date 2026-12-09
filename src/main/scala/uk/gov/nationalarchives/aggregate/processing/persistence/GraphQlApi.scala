@@ -6,6 +6,8 @@ import com.typesafe.scalalogging.Logger
 import graphql.codegen.AddConsignmentStatus.{addConsignmentStatus => acs}
 import graphql.codegen.AddFilesAndMetadata.{addFilesAndMetadata => afm}
 import graphql.codegen.GetConsignment.{getConsignment => gc}
+import graphql.codegen.GetConsignmentStatus.getConsignmentStatus.GetConsignment.ConsignmentStatuses
+import graphql.codegen.GetConsignmentStatus.{getConsignmentStatus => getStatus}
 import graphql.codegen.UpdateClientSideDraftMetadataFileName.{updateClientSideDraftMetadataFileName => ucsdmfn}
 import graphql.codegen.UpdateConsignmentStatus.{updateConsignmentStatus => ucs}
 import graphql.codegen.UpdateParentFolder.{updateParentFolder => upf}
@@ -13,6 +15,9 @@ import graphql.codegen.types.{AddFileAndMetadataInput, ConsignmentStatusInput, U
 import sttp.client3.{HttpURLConnectionBackend, Identity, SttpBackend, SttpBackendOptions}
 import uk.gov.nationalarchives.aggregate.processing.config.ApplicationConfig._
 import uk.gov.nationalarchives.tdr.GraphQLClient
+import uk.gov.nationalarchives.tdr.common.utils.statecontrol.{CurrentState, TransferState}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.StatusType
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.StatusValue
 import uk.gov.nationalarchives.tdr.keycloak.{KeycloakUtils, TdrKeycloakDeployment}
 
 import java.util.UUID
@@ -26,7 +31,8 @@ class GraphQlApi(
     addFilesAndMetadataClient: GraphQLClient[afm.Data, afm.Variables],
     getConsignmentClient: GraphQLClient[gc.Data, gc.Variables],
     updateParentFolderClient: GraphQLClient[upf.Data, upf.Variables],
-    updateDraftMetadataFileNameClient: GraphQLClient[ucsdmfn.Data, ucsdmfn.Variables]
+    updateDraftMetadataFileNameClient: GraphQLClient[ucsdmfn.Data, ucsdmfn.Variables],
+    consignmentStateClient: GraphQLClient[getStatus.Data, getStatus.Variables]
 )(implicit
     logger: Logger,
     keycloakDeployment: TdrKeycloakDeployment,
@@ -38,6 +44,14 @@ class GraphQlApi(
 
   private val clientSecret = getClientSecret()
 
+  def consignmentState(consignmentId: UUID): IO[List[ConsignmentStatuses]] = {
+    for {
+      token <- keycloak.serviceAccountToken(authClientId, clientSecret).toIO
+      consignmentState <- consignmentStateClient.getResult(token, getStatus.document, getStatus.Variables(consignmentId).some).toIO
+      stateData <- IO.fromOption(consignmentState.data)(new RuntimeException(s"Failed to retrieve state for consignment: $consignmentId"))
+    } yield stateData.getConsignment.get.consignmentStatuses
+  }
+
   def updateConsignmentStatus(consignmentStatusInput: ConsignmentStatusInput): IO[Option[Int]] = {
     val consignmentId = consignmentStatusInput.consignmentId
 
@@ -48,6 +62,32 @@ class GraphQlApi(
       data <- IO.fromOption(result.data)(throw new RuntimeException(s"Unable to update consignment status: $consignmentId"))
     } yield data.updateConsignmentStatus
   }
+
+  def addState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[acs.AddConsignmentStatus] = for {
+    statuses <- consignmentState(consignmentId)
+    result <- IO {
+      TransferState(statusType)
+        .checkStateChange(statusValue, CurrentState(consignmentId, statuses))
+    }.flatMap(
+      _.fold(
+        err => IO.raiseError(err),
+        _ => addConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
+      )
+    )
+  } yield result
+
+  def updateState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[Option[Int]] = for {
+    statuses <- consignmentState(consignmentId)
+    result <- IO {
+      TransferState(statusType)
+        .checkStateChange(statusValue, CurrentState(consignmentId, statuses))
+    }.flatMap(
+      _.fold(
+        err => IO.raiseError(err),
+        _ => updateConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
+      )
+    )
+  } yield result
 
   def addConsignmentStatus(consignmentStatusInput: ConsignmentStatusInput): IO[acs.AddConsignmentStatus] = {
     val consignmentId = consignmentStatusInput.consignmentId
@@ -113,6 +153,7 @@ object GraphQlApi {
   private val getConsignmentClient = new GraphQLClient[gc.Data, gc.Variables](graphQlApiUrl)
   private val updateParentFolderClient = new GraphQLClient[upf.Data, upf.Variables](graphQlApiUrl)
   private val updateDraftMetadataFileNameClient = new GraphQLClient[ucsdmfn.Data, ucsdmfn.Variables](graphQlApiUrl)
+  private val getConsignmentStatusClient = new GraphQLClient[getStatus.Data, getStatus.Variables](graphQlApiUrl)
 
   val logger = Logger[GraphQlApi]
 
@@ -126,7 +167,8 @@ object GraphQlApi {
     addFilesAndMetadataClient,
     getConsignmentClient,
     updateParentFolderClient,
-    updateDraftMetadataFileNameClient
+    updateDraftMetadataFileNameClient,
+    getConsignmentStatusClient
   )(
     logger,
     keycloakDeployment,

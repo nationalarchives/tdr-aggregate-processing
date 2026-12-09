@@ -32,6 +32,7 @@ libraryDependencies ++= Seq(
   stepFunctionUtils,
   tdrInputs,
   tdrObjectKeyContext,
+  tdrStateControl,
   tdrStatuses,
   typesafeConfig,
   utf8Validator,

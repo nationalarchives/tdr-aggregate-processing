@@ -9,7 +9,7 @@ import com.amazonaws.services.lambda.runtime.{Context, RequestHandler}
 import com.typesafe.config.{Config, ConfigFactory}
 import com.typesafe.scalalogging.Logger
 import graphql.codegen.GetConsignment.getConsignment.GetConsignment.ConsignmentStatuses
-import graphql.codegen.types.{AddFileAndMetadataInput, UpdateParentFolderInput}
+import graphql.codegen.types.{AddFileAndMetadataInput, ConsignmentStatusInput, UpdateParentFolderInput}
 import io.circe._
 import io.circe.generic.semiauto.deriveDecoder
 import io.circe.parser._
@@ -29,8 +29,8 @@ import uk.gov.nationalarchives.aggregate.processing.utilities.DraftMetadataCSVWr
 import uk.gov.nationalarchives.aws.utils.s3.{S3Clients, S3Utils}
 import uk.gov.nationalarchives.tdr.common.utils.objectkeycontext
 import uk.gov.nationalarchives.tdr.common.utils.objectkeycontext.ObjectCategories.{DryRunMetadata, ObjectCategory}
-import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.{ClientChecksType, UploadType}
-import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.{CompletedValue, InProgressValue}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.{AssetProcessingType, ClientChecksType, UploadType}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.{CompletedValue, CompletedWithIssuesValue, InProgressValue}
 
 import java.nio.file.Path
 import java.util.UUID
@@ -75,13 +75,12 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     val allObjectsExpectedCount = event.loadedNumberOfFiles
     logger.info(s"Starting processing consignment: $consignmentId")
     for {
-      details <- persistenceApi.getConsignmentDetails(consignmentId)
-      incorrectState = !stateCorrect(details.get.consignmentStatuses)
+      correctState <- stateCorrect(consignmentId)
       s3MetadataObjects <- IO(s3Utils.listAllObjectsWithPrefix(sourceBucket, objectsPrefix))
       metadataObjectKeys = s3MetadataObjects.map(_.key())
       metadataObjectKeysCount = metadataObjectKeys.size
       assetProcessingResult <- dataLoadErrors match {
-        case _ if incorrectState =>
+        case _ if !correctState =>
           errorHandling.handleError(incorrectStateError(consignmentId), logger)
           IO(errorProcessingResult)
         // Each metadata object has a digital object associated with it
@@ -108,11 +107,12 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     } yield orchestrationResult
   }
 
-  private def stateCorrect(currentStatuses: List[ConsignmentStatuses]): Boolean = {
-    val uploadState: Option[ConsignmentStatuses] = currentStatuses.find(_.statusType == UploadType.id)
-    val clientChecksStatus: Option[ConsignmentStatuses] = currentStatuses.find(_.statusType == ClientChecksType.id)
-    uploadState.nonEmpty && uploadState.get.value == CompletedValue.value && clientChecksStatus.nonEmpty && clientChecksStatus.get.value == InProgressValue.value
-  }
+  private def stateCorrect(consignmentId: UUID): IO[Boolean] =
+    IO.defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue))
+      .map(_ => true)
+      .handleErrorWith { err =>
+        IO(logger.error(err.getMessage)).map(_ => false)
+      }
 
   private def dataLoadError(consignmentId: UUID) =
     AggregateProcessingError(Some(consignmentId), s"$AggregateProcessing.$ClientDataLoadError.$Failure", s"Client data load errors for consignment: $consignmentId")
@@ -163,6 +163,8 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
       assets = results.filterNot(_.ignoreAsset)
       errors = assetProcessingErrors(assets)
       suppliedMetadata = assets.exists(_.suppliedMetadata.nonEmpty)
+      status = if (errors) CompletedWithIssuesValue else CompletedValue
+      _ <- persistenceApi.updateState(consignmentId, AssetProcessingType, status)
       _ <- if (errors || dryRun) IO.unit else persist(assets, suppliedMetadata)
     } yield AssetProcessingResult(errors, suppliedMetadata)).handleErrorWith { err =>
       val error = AggregateProcessingError(Some(consignmentId), s"$AggregateProcessing.$AssetProcessing.$Failure", err.getMessage)
