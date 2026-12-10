@@ -121,14 +121,85 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
       .willReturn(okJson("""{"data": {"updateClientSideDraftMetadataFileName": 1}}""".stripMargin))
   )
 
-  val scenarioName = "Upload status changes"
-  val uploadChecked = "Upload checked"
+  val getConsignmentStatusOperation = "(?s).*\\bgetConsignmentStatus\\s*\\(.*"
+
+  def mockGraphQlGetConsignmentStatuses(
+      consignmentId: UUID,
+      uploadStatusValue: StatusValue = CompletedValue,
+      assetProcessingValue: Option[StatusValue]
+  ): StubMapping = {
+
+    val userId = UUID.randomUUID()
+    val scenarioName = s"Asset processing status for $consignmentId"
+    val assetProcessingStarted = "Asset processing started"
+
+    def assetProcessingStatus(value: Option[StatusValue]): String = if (value.isEmpty) ""
+    else {
+      s""",{
+        "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+        "consignmentId": "$consignmentId",
+        "statusType": "${AssetProcessingType.id}",
+        "value": "${value.get.value}",
+        "createdDatetime": "2020-01-01T09:00:00Z"
+      }"""
+    }
+
+    def response(value: String): String = {
+      s"""{
+         |  "data": {
+         |    "getConsignment": {
+         |      "consignmentid": "$consignmentId",
+         |      "userid": "$userId",
+         |      "consignmentReference": "Consignment-Ref",
+         |      "transferringBodyName": "transferringBodyName",
+         |      "consignmentStatuses": [
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "Upload",
+         |          "value": "${uploadStatusValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        },
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "ClientChecks",
+         |          "value": "${InProgressValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        }
+         |        $value
+         |      ]
+         |    }
+         |  }
+         |}""".stripMargin
+    }
+
+    wiremockGraphqlServer.stubFor(
+      post(urlEqualTo(graphQlPath))
+        .withRequestBody(matching(getConsignmentStatusOperation))
+        .withRequestBody(containing(consignmentId.toString))
+        .inScenario(scenarioName)
+        .whenScenarioStateIs(Scenario.STARTED)
+        .willSetStateTo(assetProcessingStarted)
+        .willReturn(okJson(response("")))
+    )
+
+    wiremockGraphqlServer.stubFor(
+      post(urlEqualTo(graphQlPath))
+        .withRequestBody(matching(getConsignmentStatusOperation))
+        .withRequestBody(containing(consignmentId.toString))
+        .inScenario(scenarioName)
+        .whenScenarioStateIs(assetProcessingStarted)
+        .willReturn(okJson(response(assetProcessingStatus(assetProcessingValue))))
+    )
+  }
 
   def mockGraphQlGetConsignmentResponse(
+      consignmentId: UUID,
       uploadStatusValue: StatusValue = CompletedValue,
-      clientChecksStatusValue: StatusValue = InProgressValue,
-      consignmentId: UUID = UUID.randomUUID()
+      clientChecksStatusValue: StatusValue = InProgressValue
   ): StubMapping = {
+    val getConsignmentOperation = "(?s).*\\bgetConsignment\\s*\\(.*"
     val userId = UUID.randomUUID()
 
     val getConsignmentResponse: String = {
@@ -160,59 +231,11 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
          |}""".stripMargin
     }
 
-    val assetProcessingStatusResponse: String = {
-      s"""{
-         |  "data": {
-         |    "getConsignment": {
-         |      "consignmentid": "$consignmentId",
-         |      "userid": "$userId",
-         |      "consignmentReference": "Consignment-Ref",
-         |      "transferringBodyName": "transferringBodyName",
-         |      "consignmentStatuses": [
-         |        {
-         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
-         |          "consignmentId": "$consignmentId",
-         |          "statusType": "Upload",
-         |          "value": "${uploadStatusValue.value}",
-         |          "createdDatetime": "2020-01-01T09:00:00Z"
-         |        },
-         |        {
-         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
-         |          "consignmentId": "$consignmentId",
-         |          "statusType": "ClientChecks",
-         |          "value": "${clientChecksStatusValue.value}",
-         |          "createdDatetime": "2020-01-01T09:00:00Z"
-         |        },
-         |        {
-         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
-         |          "consignmentId": "$consignmentId",
-         |          "statusType": "${AssetProcessingType.id}",
-         |          "value": "${InProgressValue.value}",
-         |          "createdDatetime": "2020-01-01T09:00:00Z"
-         |        }
-         |      ]
-         |    }
-         |  }
-         |}""".stripMargin
-    }
-
     wiremockGraphqlServer.stubFor(
       post(urlEqualTo(graphQlPath))
-        .inScenario(scenarioName)
-        .whenScenarioStateIs(Scenario.STARTED)
-        .withRequestBody(containing("getConsignment"))
+        .withRequestBody(matching(getConsignmentOperation))
+        .withRequestBody(notMatching(getConsignmentStatusOperation))
         .willReturn(okJson(getConsignmentResponse))
-        .willSetStateTo(uploadChecked)
-    )
-
-    wiremockGraphqlServer.stubFor(
-      post(urlEqualTo(graphQlPath))
-        .withRequestBody(containing("getConsignment"))
-        .inScenario(scenarioName)
-        .whenScenarioStateIs(uploadChecked)
-        .willReturn(
-          okJson(assetProcessingStatusResponse)
-        )
     )
   }
 
