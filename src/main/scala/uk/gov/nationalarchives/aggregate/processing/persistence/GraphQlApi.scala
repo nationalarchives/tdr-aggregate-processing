@@ -15,7 +15,7 @@ import graphql.codegen.types.{AddFileAndMetadataInput, ConsignmentStatusInput, U
 import sttp.client3.{HttpURLConnectionBackend, Identity, SttpBackend, SttpBackendOptions}
 import uk.gov.nationalarchives.aggregate.processing.config.ApplicationConfig._
 import uk.gov.nationalarchives.tdr.GraphQLClient
-import uk.gov.nationalarchives.tdr.common.utils.statecontrol.{CurrentState, TransferState}
+import uk.gov.nationalarchives.tdr.common.utils.statecontrol.{CurrentState, StateChangeException, TransferState, ValidStateChange}
 import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.StatusType
 import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.StatusValue
 import uk.gov.nationalarchives.tdr.keycloak.{KeycloakUtils, TdrKeycloakDeployment}
@@ -44,7 +44,17 @@ class GraphQlApi(
 
   private val clientSecret = getClientSecret()
 
-  def consignmentState(consignmentId: UUID): IO[List[ConsignmentStatuses]] = {
+  private def checkState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[Either[StateChangeException, ValidStateChange]] = {
+    for {
+      statuses <- consignmentState(consignmentId)
+      result <- IO {
+        TransferState(statusType)
+          .checkStateChange(statusValue, CurrentState(consignmentId, statuses))
+      }
+    } yield result
+  }
+
+  private def consignmentState(consignmentId: UUID): IO[List[ConsignmentStatuses]] = {
     for {
       token <- keycloak.serviceAccountToken(authClientId, clientSecret).toIO
       consignmentState <- consignmentStateClient.getResult(token, getStatus.document, getStatus.Variables(consignmentId).some).toIO
@@ -64,28 +74,18 @@ class GraphQlApi(
   }
 
   def addState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[acs.AddConsignmentStatus] = for {
-    statuses <- consignmentState(consignmentId)
-    result <- IO {
-      TransferState(statusType)
-        .checkStateChange(statusValue, CurrentState(consignmentId, statuses))
-    }.flatMap(
-      _.fold(
-        err => IO.raiseError(err),
-        _ => addConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
-      )
+    stateValid <- checkState(consignmentId, statusType, statusValue)
+    result <- stateValid.fold(
+      err => IO.raiseError(err),
+      _ => addConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
     )
   } yield result
 
   def updateState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[Option[Int]] = for {
-    statuses <- consignmentState(consignmentId)
-    result <- IO {
-      TransferState(statusType)
-        .checkStateChange(statusValue, CurrentState(consignmentId, statuses))
-    }.flatMap(
-      _.fold(
-        err => IO.raiseError(err),
-        _ => updateConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
-      )
+    stateValid <- checkState(consignmentId, statusType, statusValue)
+    result <- stateValid.fold(
+      err => IO.raiseError(err),
+      _ => updateConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
     )
   } yield result
 

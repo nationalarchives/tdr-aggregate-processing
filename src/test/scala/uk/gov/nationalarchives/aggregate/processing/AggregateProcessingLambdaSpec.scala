@@ -76,7 +76,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
         assetSource,
         recordObjectKey(consignmentId1)
       )
-      mockGraphQlGetConsignmentStatuses(consignmentId1, CompletedValue, Some(InProgressValue))
+      mockGraphQlGetConsignmentStatuses(consignmentId1, InProgressValue, Some(InProgressValue))
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId1)
 
       mockBaseResponses(
@@ -86,7 +86,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
         assetSource,
         recordObjectKey(consignmentId2)
       )
-      mockGraphQlGetConsignmentStatuses(consignmentId2, CompletedValue, Some(InProgressValue))
+      mockGraphQlGetConsignmentStatuses(consignmentId2, InProgressValue, Some(InProgressValue))
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId2)
 
       val mockContext = mock[Context]
@@ -126,7 +126,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
     s"'handleRequest' with asset source $assetSource" should "process all valid messages in SQS event correctly when transfer state incorrect" in {
       val consignmentId = UUID.randomUUID()
       val metadata = metadataJsonString(matchId, defaultFileSize, consignmentId, None, None)
-      val incorrectUploadStatusValue: StatusValues.StatusValue = InProgressValue
+      val incorrectUploadStatusValue: StatusValues.StatusValue = CompletedValue
       mockBaseResponses(consignmentId, metadataObjectKey(consignmentId), metadata, assetSource, recordObjectKey(consignmentId))
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
       mockGraphQlGetConsignmentStatuses(consignmentId, incorrectUploadStatusValue, Some(InProgressValue))
@@ -156,7 +156,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       val metadata = metadataJsonString(matchId, defaultFileSize, consignmentId, None, None)
       mockBaseResponses(consignmentId, metadataObjectKey(consignmentId), metadata, assetSource, recordObjectKey(consignmentId))
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
-      mockGraphQlGetConsignmentStatuses(consignmentId, CompletedValue, Some(InProgressValue))
+      mockGraphQlGetConsignmentStatuses(consignmentId, InProgressValue, Some(InProgressValue))
       val mockContext = mock[Context]
 
       val dataLoadErrorsMessageBody: String =
@@ -194,7 +194,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       val metadata = metadataJsonString(matchId, defaultFileSize, consignmentId, None, None)
       mockBaseResponses(consignmentId, metadataObjectKey(consignmentId), metadata, assetSource, recordObjectKey(consignmentId))
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
-      mockGraphQlGetConsignmentStatuses(consignmentId, CompletedValue, Some(InProgressValue))
+      mockGraphQlGetConsignmentStatuses(consignmentId, InProgressValue, Some(InProgressValue))
       val mockContext = mock[Context]
 
       val objectCountErrorsMessageBody: String =
@@ -233,7 +233,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       mockBaseResponses(consignmentId, metadataObjectKey(consignmentId), metadata, assetSource, recordObjectKey(consignmentId))
       mockS3ListBucketResponseEmpty(userId, consignmentId, assetSource)
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
-      mockGraphQlGetConsignmentStatuses(consignmentId, CompletedValue, Some(InProgressValue))
+      mockGraphQlGetConsignmentStatuses(consignmentId, InProgressValue, Some(InProgressValue))
       val mockContext = mock[Context]
 
       val message = new SQSMessage()
@@ -315,7 +315,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       val metadata = metadataJsonString(matchId, defaultFileSize, consignmentId, Some(invalidSuppliedFields), None)
       mockBaseResponses(consignmentId, metadataObjectKey(consignmentId), metadata, assetSource, recordObjectKey(consignmentId))
       mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
-      mockGraphQlGetConsignmentStatuses(consignmentId, CompletedValue, Some(InProgressValue))
+      mockGraphQlGetConsignmentStatuses(consignmentId, InProgressValue, Some(InProgressValue))
 
       val mockContext = mock[Context]
 
@@ -362,7 +362,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
         val metadata = metadataJsonString(matchId, defaultFileSize, consignmentId, Some(defaultSuppliedFields), None)
         mockBaseResponses(consignmentId, metadataObjectKey(consignmentId), metadata, assetSource, recordObjectKey(consignmentId))
         mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
-        mockGraphQlGetConsignmentStatuses(consignmentId, CompletedValue, Some(InProgressValue))
+        mockGraphQlGetConsignmentStatuses(consignmentId, InProgressValue, Some(InProgressValue))
 
         val mockContext = mock[Context]
 
@@ -434,7 +434,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
     mockBaseResponses(consignmentId, metadataObjectKey, invalidNameMetadata, assetSource, recordObjectKey)
     mockS3GetObjectStream(metadataObjectKey, invalidNameMetadata)
     mockGraphQlGetConsignmentResponse(consignmentId = consignmentId)
-    mockGraphQlGetConsignmentStatuses(consignmentId, CompletedValue, Some(InProgressValue))
+    mockGraphQlGetConsignmentStatuses(consignmentId, InProgressValue, Some(InProgressValue))
 
     val mockContext = mock[Context]
 

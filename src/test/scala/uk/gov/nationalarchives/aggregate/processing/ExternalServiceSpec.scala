@@ -125,7 +125,7 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
 
   def mockGraphQlGetConsignmentStatuses(
       consignmentId: UUID,
-      uploadStatusValue: StatusValue = CompletedValue,
+      uploadStatusValue: StatusValue = InProgressValue,
       assetProcessingValue: Option[StatusValue]
   ): StubMapping = {
 

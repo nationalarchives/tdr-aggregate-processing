@@ -75,7 +75,7 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     val allObjectsExpectedCount = event.loadedNumberOfFiles
     logger.info(s"Starting processing consignment: $consignmentId")
     for {
-      correctState <- stateCorrect(consignmentId)
+      correctState <- updateState(consignmentId)
       s3MetadataObjects <- IO(s3Utils.listAllObjectsWithPrefix(sourceBucket, objectsPrefix))
       metadataObjectKeys = s3MetadataObjects.map(_.key())
       metadataObjectKeysCount = metadataObjectKeys.size
@@ -107,7 +107,7 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     } yield orchestrationResult
   }
 
-  private def stateCorrect(consignmentId: UUID): IO[Boolean] =
+  private def updateState(consignmentId: UUID): IO[Boolean] =
     IO.defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue))
       .map(_ => true)
       .handleErrorWith { err =>

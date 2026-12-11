@@ -51,7 +51,7 @@ object Dependencies {
 
   lazy val tdrInputs = "uk.gov.nationalarchives" %% "tdr-service-inputs" % tdrCommonUtilsVersion
   lazy val tdrObjectKeyContext = "uk.gov.nationalarchives" %% "tdr-object-key-context" % tdrCommonUtilsVersion
-  lazy val tdrStateControl = "uk.gov.nationalarchives" %% "tdr-state-control" % tdrCommonUtilsVersion
+  lazy val tdrStateControl = "uk.gov.nationalarchives" %% "tdr-state-control" % "0.0.61-SNAPSHOT"
   lazy val tdrStatuses = "uk.gov.nationalarchives" %% "tdr-statuses" % tdrCommonUtilsVersion
   lazy val typesafeConfig = "com.typesafe" % "config" % "1.4.10"
 
