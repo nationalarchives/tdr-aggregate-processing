@@ -52,17 +52,17 @@ class TransferOrchestration(
     val uploadStatus: StatusValue = if (errors) FailedValue else CompletedValue
 
     for {
-      updated <- IO
+      stateUpdated <- IO
         .defer(persistenceApi.updateState(consignmentId, UploadType, uploadStatus, Some(userId)))
         .as(true)
         .handleErrorWith { err =>
           IO(logger.error(s"Failed to update upload state for consignment $consignmentId", err)).as(false)
         }
       notificationStatus <-
-        if (errors || !updated) {
+        if (errors || !stateUpdated) {
           val message = List(
             Option.when(errors)("One or more assets failed to process."),
-            Option.when(!updated)("Failed to update the upload state.")
+            Option.when(!stateUpdated)("Failed to update the upload state.")
           ).flatten.mkString(" ")
 
           val transferError = TransferError(
@@ -89,7 +89,7 @@ class TransferOrchestration(
           environment = config.getString("environment")
         )
       )
-    } yield OrchestrationResult(Some(consignmentId), success = updated)
+    } yield OrchestrationResult(Some(consignmentId), success = stateUpdated)
   }
 
   private def triggerStepFunction[T <: Product: Encoder](arnKey: String, input: T, consignmentId: UUID): IO[Unit] = {

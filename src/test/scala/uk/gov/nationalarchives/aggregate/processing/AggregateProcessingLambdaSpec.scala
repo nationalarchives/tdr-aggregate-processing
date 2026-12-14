@@ -18,7 +18,6 @@ import scala.jdk.CollectionConverters._
 
 class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDrivenPropertyChecks with MetadataHelper {
   private val userId: UUID = UUID.randomUUID()
-  private val consignmentId: UUID = UUID.randomUUID()
   private val matchId = "match-id"
   private val category: String = Metadata.id
   private def validMessageBody(assetSource: String, consignmentId: UUID): String =

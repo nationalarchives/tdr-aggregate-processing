@@ -74,12 +74,12 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     val allObjectsExpectedCount = event.loadedNumberOfFiles
     logger.info(s"Starting processing consignment: $consignmentId")
     for {
-      correctState <- updateState(consignmentId, userId)
+      stateUpdated <- updateState(consignmentId, userId)
       s3MetadataObjects <- IO(s3Utils.listAllObjectsWithPrefix(sourceBucket, objectsPrefix))
       metadataObjectKeys = s3MetadataObjects.map(_.key())
       metadataObjectKeysCount = metadataObjectKeys.size
       assetProcessingResult <- dataLoadErrors match {
-        case _ if !correctState =>
+        case _ if !stateUpdated =>
           errorHandling.handleError(incorrectStateError(consignmentId), logger)
           IO(errorProcessingResult)
         // Each metadata object has a digital object associated with it
@@ -108,9 +108,10 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
 
   private def updateState(consignmentId: UUID, userOverrideId: UUID): IO[Boolean] =
     IO.defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue, Some(userOverrideId)))
-      .map(_ => true)
+      .as(true)
       .handleErrorWith { err =>
-        IO(logger.error(err.getMessage)).map(_ => false)
+        IO(logger.error(s"Failed to update asset processing state for consignment $consignmentId", err))
+          .as(false)
       }
 
   private def dataLoadError(consignmentId: UUID) =
