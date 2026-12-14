@@ -74,7 +74,13 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     val allObjectsExpectedCount = event.loadedNumberOfFiles
     logger.info(s"Starting processing consignment: $consignmentId")
     for {
-      stateUpdated <- updateState(consignmentId, userId)
+      stateUpdated <- IO
+        .defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue, Some(userId)))
+        .as(true)
+        .handleErrorWith { err =>
+          IO(logger.error(s"Failed to update asset processing state for consignment $consignmentId", err))
+            .as(false)
+        }
       s3MetadataObjects <- IO(s3Utils.listAllObjectsWithPrefix(sourceBucket, objectsPrefix))
       metadataObjectKeys = s3MetadataObjects.map(_.key())
       metadataObjectKeysCount = metadataObjectKeys.size
@@ -105,14 +111,6 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
       orchestrationResult <- orchestrator.orchestrate(orchestrationEvent)
     } yield orchestrationResult
   }
-
-  private def updateState(consignmentId: UUID, userOverrideId: UUID): IO[Boolean] =
-    IO.defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue, Some(userOverrideId)))
-      .as(true)
-      .handleErrorWith { err =>
-        IO(logger.error(s"Failed to update asset processing state for consignment $consignmentId", err))
-          .as(false)
-      }
 
   private def dataLoadError(consignmentId: UUID) =
     AggregateProcessingError(Some(consignmentId), s"$AggregateProcessing.$ClientDataLoadError.$Failure", s"Client data load errors for consignment: $consignmentId")
