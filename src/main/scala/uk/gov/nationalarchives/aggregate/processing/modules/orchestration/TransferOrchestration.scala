@@ -46,45 +46,50 @@ class TransferOrchestration(
   }
 
   private def orchestrateProcessingEvent(event: AggregateProcessingEvent): IO[OrchestrationResult] = {
-    def updateUploadState(consignmentId: UUID, statusValue: StatusValue, userId: UUID): IO[Boolean] =
-      IO.defer(persistenceApi.updateState(consignmentId, UploadType, statusValue, Some(userId)))
-        .map(_ => true)
-        .handleErrorWith { err =>
-          IO(logger.error(err.getMessage)).map(_ => false)
-        }
-
-    val errors = event.processingErrors
     val consignmentId = event.consignmentId
     val userId = event.userId
-    val uploadStatusValue: StatusValue = if (errors) FailedValue else CompletedValue
+    val errors = event.processingErrors
+    val uploadStatus: StatusValue = if (errors) FailedValue else CompletedValue
 
     for {
-      success <- updateUploadState(consignmentId, uploadStatusValue, userId)
+      updated <- IO
+        .defer(persistenceApi.updateState(consignmentId, UploadType, uploadStatus, Some(userId)))
+        .as(true)
+        .handleErrorWith { err =>
+          IO(logger.error(s"Failed to update upload state for consignment $consignmentId", err)).as(false)
+        }
       notificationStatus <-
-        if (errors || !success) {
-          val transferError = TransferError(Some(consignmentId), s"$AggregateProcessing.${CompletedWithIssuesValue.value}", "One or more assets failed to process.")
-          IO(errorHandling.handleError(transferError, logger))
-        }.as(FailedValue)
-        else
-          {
-            triggerBackendChecksSfn(event) *> triggerDraftMetadataSfn(event)
-          }.as(CompletedValue)
-      result = OrchestrationResult(Some(consignmentId), success = success)
-      getConsignmentDetails <- persistenceApi.getConsignmentDetails(consignmentId)
-      userDetails <- IO.fromFuture(IO(keycloakConfigurations.userDetails(userId.toString)))
+        if (errors || !updated) {
+          val message = List(
+            Option.when(errors)("One or more assets failed to process."),
+            Option.when(!updated)("Failed to update the upload state.")
+          ).flatten.mkString(" ")
+
+          val transferError = TransferError(
+            Some(consignmentId),
+            s"$AggregateProcessing.${CompletedWithIssuesValue.value}",
+            message
+          )
+          IO(errorHandling.handleError(transferError, logger)).as(FailedValue)
+        } else {
+          (triggerBackendChecksSfn(event) *> triggerDraftMetadataSfn(event)).as(CompletedValue)
+        }
+
+      details <- persistenceApi.getConsignmentDetails(consignmentId)
+      user <- IO.fromFuture(IO(keycloakConfigurations.userDetails(userId.toString)))
       _ <- notificationUtils.publishUploadEvent(
         UploadEvent(
-          transferringBodyName = getConsignmentDetails.flatMap(_.transferringBodyName).get,
-          consignmentReference = getConsignmentDetails.map(_.consignmentReference).get,
+          transferringBodyName = details.flatMap(_.transferringBodyName).get,
+          consignmentReference = details.map(_.consignmentReference).get,
           consignmentId = consignmentId.toString,
           status = notificationStatus.value,
-          userId = event.userId.toString,
-          userEmail = userDetails.email,
+          userId = userId.toString,
+          userEmail = user.email,
           assetSource = event.assetSource.id,
           environment = config.getString("environment")
         )
       )
-    } yield result
+    } yield OrchestrationResult(Some(consignmentId), success = updated)
   }
 
   private def triggerStepFunction[T <: Product: Encoder](arnKey: String, input: T, consignmentId: UUID): IO[Unit] = {

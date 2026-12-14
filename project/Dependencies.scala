@@ -4,7 +4,7 @@ object Dependencies {
   private val circeVersion = "0.14.17"
   private val mockitoScalaVersion = "2.2.4"
   private val awsUtilsVersion = "0.1.345"
-  private val tdrCommonUtilsVersion = "0.0.61"
+  private val tdrCommonUtilsVersion = "0.0.63"
 
   private val nettyVersion = "4.1.137.Final"  
 
@@ -17,7 +17,7 @@ object Dependencies {
   lazy val circeParser = "io.circe" %% "circe-parser" % circeVersion
   lazy val csvParser = "com.github.tototoshi" %% "scala-csv" % "2.0.0"
 
-  lazy val generatedGraphql = "uk.gov.nationalarchives" %% "tdr-generated-graphql" % "0.0.501"
+  lazy val generatedGraphql = "uk.gov.nationalarchives" %% "tdr-generated-graphql" % "0.0.502"
   lazy val graphqlClient = "uk.gov.nationalarchives" %% "tdr-graphql-client" % "0.0.309"
 
   lazy val logback = "ch.qos.logback" % "logback-classic" % "1.6.8"
@@ -51,7 +51,7 @@ object Dependencies {
 
   lazy val tdrInputs = "uk.gov.nationalarchives" %% "tdr-service-inputs" % tdrCommonUtilsVersion
   lazy val tdrObjectKeyContext = "uk.gov.nationalarchives" %% "tdr-object-key-context" % tdrCommonUtilsVersion
-  lazy val tdrStateControl = "uk.gov.nationalarchives" %% "tdr-state-control" % "0.0.61-SNAPSHOT"
+  lazy val tdrStateControl = "uk.gov.nationalarchives" %% "tdr-state-control" % tdrCommonUtilsVersion
   lazy val tdrStatuses = "uk.gov.nationalarchives" %% "tdr-statuses" % tdrCommonUtilsVersion
   lazy val typesafeConfig = "com.typesafe" % "config" % "1.4.10"
 

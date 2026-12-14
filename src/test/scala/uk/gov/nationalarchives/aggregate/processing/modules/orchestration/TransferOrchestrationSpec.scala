@@ -368,7 +368,7 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
     result.success shouldBe false
     result.error shouldBe None
 
-    verify(mockLogger).error(s"state change error")
+    verify(mockLogger).error(s"Failed to update upload state for consignment $consignmentId", StateChangeException("state change error"))
 
     verify(mockGraphQlApi).updateState(consignmentId, UploadType, CompletedValue, Some(userId))
     verify(mockGraphQlApi).getConsignmentDetails(consignmentId)
