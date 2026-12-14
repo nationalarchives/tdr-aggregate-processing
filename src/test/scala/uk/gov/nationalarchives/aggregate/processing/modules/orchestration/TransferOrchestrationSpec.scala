@@ -24,6 +24,9 @@ import uk.gov.nationalarchives.aggregate.processing.utilities.{KeycloakClient, N
 import uk.gov.nationalarchives.aws.utils.stepfunction.StepFunctionUtils
 import uk.gov.nationalarchives.tdr.common.utils.objectkeycontext.AssetSources.{AssetSource, SharePoint}
 import uk.gov.nationalarchives.tdr.common.utils.serviceinputs.Inputs.{BackendChecksInput, MetadataValidationInput}
+import uk.gov.nationalarchives.tdr.common.utils.statecontrol.StateChangeException
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.{StatusType, UploadType}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.{CompletedValue, FailedValue, StatusValue}
 import uk.gov.nationalarchives.tdr.keycloak.KeycloakUtils.UserDetails
 
 import java.time.ZonedDateTime
@@ -60,7 +63,6 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
     val keycloakConfigurations = mock[KeycloakClient]
     val config = ConfigFactory.load()
 
-    val consignmentStatusInputCaptor: ArgumentCaptor[ConsignmentStatusInput] = ArgumentCaptor.forClass(classOf[ConsignmentStatusInput])
     val sfnArnCaptor: ArgumentCaptor[String] = ArgumentCaptor.forClass(classOf[String])
     val sfnInputCaptor: ArgumentCaptor[BackendChecksInput] = ArgumentCaptor.forClass(classOf[BackendChecksInput])
     val sfnNameCaptor: ArgumentCaptor[Option[String]] = ArgumentCaptor.forClass(classOf[Option[String]])
@@ -68,7 +70,7 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
 
     when(mockLogger.isInfoEnabled()).thenReturn(true)
     when(mockLogger.isErrorEnabled()).thenReturn(true)
-    when(mockGraphQlApi.updateConsignmentStatus(any[ConsignmentStatusInput])).thenReturn(IO(Some(1)))
+    when(mockGraphQlApi.updateState(any[UUID], any[StatusType], any[StatusValue], any[Option[UUID]])).thenReturn(IO(Some(1)))
     when(mockGraphQlApi.getConsignmentDetails(consignmentId)).thenReturn(consignmentDetailsResponseStub)
     when(sfnUtils.startExecution(any[String], any[BackendChecksInput], any[Option[String]])(any[Encoder[BackendChecksInput]]))
       .thenReturn(IO.pure(StartExecutionResponse.builder.build))
@@ -85,12 +87,7 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
     verify(mockLogger).info(s"Triggering file checks for consignment: {}", consignmentId)
     verify(mockLogger, never).isErrorEnabled()
 
-    verify(mockGraphQlApi).updateConsignmentStatus(consignmentStatusInputCaptor.capture())
-    consignmentStatusInputCaptor.getValue.consignmentId shouldBe consignmentId
-    consignmentStatusInputCaptor.getValue.statusType shouldBe "Upload"
-    consignmentStatusInputCaptor.getValue.statusValue.get shouldBe "Completed"
-    consignmentStatusInputCaptor.getValue.userIdOverride.get shouldBe userId
-
+    verify(mockGraphQlApi).updateState(consignmentId, UploadType, CompletedValue, Some(userId))
     verify(mockGraphQlApi).getConsignmentDetails(consignmentId)
 
     verify(keycloakConfigurations).userDetails(userId.toString)
@@ -134,7 +131,7 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
 
     when(mockLogger.isInfoEnabled()).thenReturn(true)
     when(mockLogger.isErrorEnabled()).thenReturn(true)
-    when(mockGraphQlApi.updateConsignmentStatus(any[ConsignmentStatusInput])).thenReturn(IO(Some(1)))
+    when(mockGraphQlApi.updateState(any[UUID], any[StatusType], any[StatusValue], any[Option[UUID]])).thenReturn(IO(Some(1)))
     when(mockGraphQlApi.addConsignmentStatus(any[ConsignmentStatusInput]))
       .thenReturn(
         IO(
@@ -166,24 +163,18 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
     verify(mockLogger).info(s"Triggering file checks for consignment: {}", consignmentId)
     verify(mockLogger).info(s"Triggering draft metadata validation for consignment: {}", consignmentId)
     verify(mockLogger, never).isErrorEnabled()
-    verify(mockGraphQlApi, times(1)).updateConsignmentStatus(consignmentStatusInputCaptor.capture())
+    verify(mockGraphQlApi, times(1)).updateState(consignmentId, UploadType, CompletedValue, Some(userId))
     verify(mockGraphQlApi, times(2)).addConsignmentStatus(consignmentStatusInputCaptor.capture())
     val capturedStatuses = consignmentStatusInputCaptor.getAllValues
-    capturedStatuses.size() shouldBe 3
+    capturedStatuses.size() shouldBe 2
 
-    val uploadStatus = capturedStatuses.get(0)
-    uploadStatus.consignmentId shouldBe consignmentId
-    uploadStatus.statusType shouldBe "Upload"
-    uploadStatus.statusValue.get shouldBe "Completed"
-    uploadStatus.userIdOverride.get shouldBe userId
-
-    val draftMetadataUploadStatus = capturedStatuses.get(1)
+    val draftMetadataUploadStatus = capturedStatuses.get(0)
     draftMetadataUploadStatus.consignmentId shouldBe consignmentId
     draftMetadataUploadStatus.statusType shouldBe "DraftMetadataUpload"
     draftMetadataUploadStatus.statusValue.get shouldBe "Completed"
     draftMetadataUploadStatus.userIdOverride.get shouldBe userId
 
-    val draftMetadataStatus = capturedStatuses.get(2)
+    val draftMetadataStatus = capturedStatuses.get(1)
     draftMetadataStatus.consignmentId shouldBe consignmentId
     draftMetadataStatus.statusType shouldBe "DraftMetadata"
     draftMetadataStatus.statusValue.get shouldBe "InProgress"
@@ -224,12 +215,10 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
     val notificationUtils = mock[NotificationsClient]
     val keycloakConfigurations = mock[KeycloakClient]
     val config = ConfigFactory.load()
-
-    val consignmentStatusInputCaptor: ArgumentCaptor[ConsignmentStatusInput] = ArgumentCaptor.forClass(classOf[ConsignmentStatusInput])
     val snsArgCaptor: ArgumentCaptor[UploadEvent] = ArgumentCaptor.forClass(classOf[UploadEvent])
 
     when(mockLogger.isErrorEnabled()).thenReturn(true)
-    when(mockGraphQlApi.updateConsignmentStatus(any[ConsignmentStatusInput])).thenReturn(IO(Some(1)))
+    when(mockGraphQlApi.updateState(any[UUID], any[StatusType], any[StatusValue], any[Option[UUID]])).thenReturn(IO(Some(1)))
     when(mockGraphQlApi.getConsignmentDetails(consignmentId)).thenReturn(consignmentDetailsResponseStub)
     when(keycloakConfigurations.userDetails(userId.toString)).thenReturn(Future.successful(UserDetails(userEmail, "test", "test")))
     when(notificationUtils.publishUploadEvent(any[NotificationsClient.UploadEvent])).thenReturn(IO.pure(PublishResponse.builder.build()))
@@ -252,12 +241,7 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
       any[Option[String]]
     )(any[Encoder[BackendChecksInput]])
 
-    verify(mockGraphQlApi).updateConsignmentStatus(consignmentStatusInputCaptor.capture())
-    consignmentStatusInputCaptor.getValue.consignmentId shouldBe consignmentId
-    consignmentStatusInputCaptor.getValue.statusType shouldBe "Upload"
-    consignmentStatusInputCaptor.getValue.statusValue.get shouldBe "Failed"
-    consignmentStatusInputCaptor.getValue.userIdOverride.get shouldBe userId
-
+    verify(mockGraphQlApi).updateState(consignmentId, UploadType, FailedValue, Some(userId))
     verify(mockGraphQlApi).getConsignmentDetails(consignmentId)
 
     verify(notificationUtils).publishUploadEvent(snsArgCaptor.capture())
@@ -296,7 +280,7 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
       any[Option[String]]
     )(any[Encoder[BackendChecksInput]])
 
-    verify(mockGraphQlApi, never).updateConsignmentStatus(any[ConsignmentStatusInput])
+    verify(mockGraphQlApi, never).updateState(any[UUID], any[StatusType], any[StatusValue], any[Option[UUID]])
 
     verify(mockLogger).error(
       s"TransferError: consignmentId: None, errorCode: ORCHESTRATION.EVENT.INVALID, errorMessage: Unrecognized orchestration event: uk.gov.nationalarchives.aggregate.processing.modules.orchestration.TransferOrchestrationSpec$$SomeRandomClass$$1"
@@ -317,10 +301,9 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
       ArgumentCaptor.forClass(classOf[BackendChecksInput])
     val nameCaptor: ArgumentCaptor[Option[String]] =
       ArgumentCaptor.forClass(classOf[Option[String]])
-    val consignmentStatusInputCaptor: ArgumentCaptor[ConsignmentStatusInput] = ArgumentCaptor.forClass(classOf[ConsignmentStatusInput])
 
     when(mockLogger.isErrorEnabled()).thenReturn(true)
-    when(mockGraphQlApi.updateConsignmentStatus(any[ConsignmentStatusInput])).thenReturn(IO(Some(1)))
+    when(mockGraphQlApi.updateState(any[UUID], any[StatusType], any[StatusValue], any[Option[UUID]])).thenReturn(IO(Some(1)))
     when(mockGraphQlApi.getConsignmentDetails(consignmentId)).thenReturn(consignmentDetailsResponseStub)
     when(keycloakConfigurations.userDetails(userId.toString)).thenReturn(Future.successful(UserDetails(userEmail, "test", "test")))
 
@@ -353,9 +336,53 @@ class TransferOrchestrationSpec extends ExternalServiceSpec {
       Some(s"$userId/sharepoint/$consignmentId/records")
     )
 
-    verify(mockGraphQlApi).updateConsignmentStatus(consignmentStatusInputCaptor.capture())
+    verify(mockGraphQlApi).updateState(consignmentId, UploadType, CompletedValue, Some(userId))
     verify(mockGraphQlApi).getConsignmentDetails(consignmentId)
     nameCaptor.getValue shouldBe Some(s"transfer_service_$consignmentId")
     verify(mockLogger).error(s"Step function failed")
+  }
+
+  "orchestrate" should "log an error when consignment in incorrect state" in {
+    val mockLogger = mock[UnderlyingLogger]
+    val mockGraphQlApi = mock[GraphQlApi]
+    val sfnUtils = mock[StepFunctionUtils]
+    val notificationUtils = mock[NotificationsClient]
+    val keycloakConfigurations = mock[KeycloakClient]
+    val config = ConfigFactory.load()
+    val snsArgCaptor: ArgumentCaptor[UploadEvent] = ArgumentCaptor.forClass(classOf[UploadEvent])
+
+    when(mockLogger.isInfoEnabled()).thenReturn(true)
+    when(mockLogger.isErrorEnabled()).thenReturn(true)
+    when(mockGraphQlApi.updateState(any[UUID], any[StatusType], any[StatusValue], any[Option[UUID]]))
+      .thenReturn(IO.raiseError(StateChangeException("state change error")))
+    when(mockGraphQlApi.getConsignmentDetails(consignmentId)).thenReturn(consignmentDetailsResponseStub)
+    when(sfnUtils.startExecution(any[String], any[BackendChecksInput], any[Option[String]])(any[Encoder[BackendChecksInput]]))
+      .thenReturn(IO.pure(StartExecutionResponse.builder.build))
+    when(keycloakConfigurations.userDetails(userId.toString)).thenReturn(Future.successful(UserDetails(userEmail, "test", "test")))
+    when(notificationUtils.publishUploadEvent(any[NotificationsClient.UploadEvent])).thenReturn(IO.pure(PublishResponse.builder.build()))
+
+    val event = AggregateProcessingEvent(assetSource, userId, consignmentId, processingErrors = false, suppliedMetadata = false)
+
+    val result = new TransferOrchestration(mockGraphQlApi, sfnUtils, notificationUtils, keycloakConfigurations, config)(Logger(mockLogger)).orchestrate(event).unsafeRunSync()
+    result.consignmentId.get shouldBe consignmentId
+    result.success shouldBe false
+    result.error shouldBe None
+
+    verify(mockLogger).error(s"state change error")
+
+    verify(mockGraphQlApi).updateState(consignmentId, UploadType, CompletedValue, Some(userId))
+    verify(mockGraphQlApi).getConsignmentDetails(consignmentId)
+
+    verify(keycloakConfigurations).userDetails(userId.toString)
+    verify(sfnUtils, never).startExecution(any[String], any, any[Option[String]])(any())
+
+    verify(notificationUtils).publishUploadEvent(snsArgCaptor.capture())
+    snsArgCaptor.getValue.userEmail shouldBe userEmail
+    snsArgCaptor.getValue.userId shouldBe userId.toString
+    snsArgCaptor.getValue.consignmentId shouldBe consignmentId.toString
+    snsArgCaptor.getValue.status shouldBe FailedValue.value
+    snsArgCaptor.getValue.transferringBodyName shouldBe transferringBody
+    snsArgCaptor.getValue.consignmentReference shouldBe consignmentRef
+    snsArgCaptor.getValue.assetSource shouldBe assetSource.id
   }
 }

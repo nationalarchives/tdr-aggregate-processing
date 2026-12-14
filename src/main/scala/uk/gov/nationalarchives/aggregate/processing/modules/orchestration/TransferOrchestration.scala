@@ -46,22 +46,29 @@ class TransferOrchestration(
   }
 
   private def orchestrateProcessingEvent(event: AggregateProcessingEvent): IO[OrchestrationResult] = {
+    def updateUploadState(consignmentId: UUID, statusValue: StatusValue, userId: UUID): IO[Boolean] =
+      IO.defer(persistenceApi.updateState(consignmentId, UploadType, statusValue, Some(userId)))
+        .map(_ => true)
+        .handleErrorWith { err =>
+          IO(logger.error(err.getMessage)).map(_ => false)
+        }
+
     val errors = event.processingErrors
     val consignmentId = event.consignmentId
     val userId = event.userId
-    val consignmentStatusValue: StatusValue = if (errors) FailedValue else CompletedValue
+    val uploadStatusValue: StatusValue = if (errors) FailedValue else CompletedValue
 
-    val statusInput = ConsignmentStatusInput(consignmentId, UploadType.id, Some(consignmentStatusValue.value), Some(event.userId), None)
     for {
-      _ <-
-        if (errors) {
+      success <- updateUploadState(consignmentId, uploadStatusValue, userId)
+      notificationStatus <-
+        if (errors || !success) {
           val transferError = TransferError(Some(consignmentId), s"$AggregateProcessing.${CompletedWithIssuesValue.value}", "One or more assets failed to process.")
           IO(errorHandling.handleError(transferError, logger))
-        } else {
-          triggerBackendChecksSfn(event) *> triggerDraftMetadataSfn(event)
-        }
-      updateResult <- persistenceApi.updateConsignmentStatus(statusInput)
-      success = updateResult.nonEmpty
+        }.as(FailedValue)
+        else
+          {
+            triggerBackendChecksSfn(event) *> triggerDraftMetadataSfn(event)
+          }.as(CompletedValue)
       result = OrchestrationResult(Some(consignmentId), success = success)
       getConsignmentDetails <- persistenceApi.getConsignmentDetails(consignmentId)
       userDetails <- IO.fromFuture(IO(keycloakConfigurations.userDetails(userId.toString)))
@@ -70,7 +77,7 @@ class TransferOrchestration(
           transferringBodyName = getConsignmentDetails.flatMap(_.transferringBodyName).get,
           consignmentReference = getConsignmentDetails.map(_.consignmentReference).get,
           consignmentId = consignmentId.toString,
-          status = consignmentStatusValue.value,
+          status = notificationStatus.value,
           userId = event.userId.toString,
           userEmail = userDetails.email,
           assetSource = event.assetSource.id,
@@ -141,7 +148,7 @@ object TransferOrchestration {
   case class OrchestrationResult(consignmentId: Option[UUID], success: Boolean, error: Option[TransferError] = None)
 
   val stepFunctionUtils = StepFunctionUtils(sfnAsyncClient(config.getString("sfn.endpoint")))
-  val notificationsClient = NotificationsClient(config)
+  private val notificationsClient = NotificationsClient(config)
   val keycloakClient = KeycloakClient(config)
 
   def apply() = new TransferOrchestration(GraphQlApi(), stepFunctionUtils, notificationsClient, keycloakClient, config)(logger)

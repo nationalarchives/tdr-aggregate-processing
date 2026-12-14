@@ -62,7 +62,7 @@ class GraphQlApi(
     } yield stateData.getConsignment.get.consignmentStatuses
   }
 
-  def updateConsignmentStatus(consignmentStatusInput: ConsignmentStatusInput): IO[Option[Int]] = {
+  private def updateConsignmentStatus(consignmentStatusInput: ConsignmentStatusInput): IO[Option[Int]] = {
     val consignmentId = consignmentStatusInput.consignmentId
 
     logger.info("Updating consignment status: " + consignmentStatusInput.statusType + " for consignment: " + consignmentId)
@@ -73,19 +73,19 @@ class GraphQlApi(
     } yield data.updateConsignmentStatus
   }
 
-  def addState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[acs.AddConsignmentStatus] = for {
+  def addState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue, userIdOverride: Option[UUID]): IO[acs.AddConsignmentStatus] = for {
     stateValid <- checkState(consignmentId, statusType, statusValue)
     result <- stateValid.fold(
       err => IO.raiseError(err),
-      _ => addConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
+      _ => addConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), userIdOverride, None))
     )
   } yield result
 
-  def updateState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue): IO[Option[Int]] = for {
+  def updateState(consignmentId: UUID, statusType: StatusType, statusValue: StatusValue, userIdOverride: Option[UUID]): IO[Option[Int]] = for {
     stateValid <- checkState(consignmentId, statusType, statusValue)
     result <- stateValid.fold(
       err => IO.raiseError(err),
-      _ => updateConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), None, None))
+      _ => updateConsignmentStatus(ConsignmentStatusInput(consignmentId, statusType.id, Some(statusValue.value), userIdOverride, None))
     )
   } yield result
 

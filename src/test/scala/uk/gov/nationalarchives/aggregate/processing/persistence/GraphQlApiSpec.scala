@@ -11,7 +11,7 @@ import graphql.codegen.GetConsignmentStatus.{getConsignmentStatus => getStatus}
 import graphql.codegen.UpdateClientSideDraftMetadataFileName.{updateClientSideDraftMetadataFileName => ucsdmfn}
 import graphql.codegen.UpdateConsignmentStatus.{updateConsignmentStatus => ucs}
 import graphql.codegen.UpdateParentFolder.{updateParentFolder => upf}
-import graphql.codegen.types.{AddFileAndMetadataInput, ClientSideMetadataInput, ConsignmentStatusInput, UpdateParentFolderInput}
+import graphql.codegen.types.{AddFileAndMetadataInput, ClientSideMetadataInput, UpdateParentFolderInput}
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.MockitoSugar.{doAnswer, mock, times, verify, when}
@@ -49,6 +49,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
   private val stateType = AssetProcessingType
   private val addStateValue = InProgressValue
   private val updateStateValue = CompletedValue
+  private val userId = UUID.randomUUID()
 
   "addClientSideMetadata" should "add client side metadata with the given arguments" in {
     val mockLogger = mock[UnderlyingLogger]
@@ -104,56 +105,6 @@ class GraphQlApiSpec extends ExternalServiceSpec {
 
     verify(mockLogger).info("Add client side metadata for consignment: {}", consignmentId)
     exception.getMessage shouldBe s"Unable to add client side metadata: $consignmentId"
-  }
-
-  "updateConsignmentStatus" should "update the consignment status with the given arguments" in {
-    val mockLogger = mock[UnderlyingLogger]
-
-    val api = setUpPersistenceApi(mockLogger)
-    val consignmentId = UUID.randomUUID()
-    val overrideUserId = UUID.randomUUID()
-    val inputVariablesCaptor: ArgumentCaptor[Option[ucs.Variables]] = ArgumentCaptor.forClass(classOf[Option[ucs.Variables]])
-
-    when(mockLogger.isInfoEnabled()).thenReturn(true)
-
-    mockKeycloakResponse()
-
-    doAnswer(() => Future(GraphQlResponse[ucs.Data](Option(ucs.Data(Some(1))), Nil)))
-      .when(updateConsignmentStatusClient)
-      .getResult[Identity](any[BearerAccessToken], any[Document], inputVariablesCaptor.capture())(any[SttpBackend[Identity, Any]], any[ClassTag[Identity[_]]])
-
-    api.updateConsignmentStatus(ConsignmentStatusInput(consignmentId, "Upload", Some("Completed"), Some(overrideUserId), None)).unsafeRunSync()
-    val inputArgs = inputVariablesCaptor.getValue.get.updateConsignmentStatusInput
-    inputArgs.consignmentId shouldBe consignmentId
-    inputArgs.statusType shouldBe "Upload"
-    inputArgs.statusValue.get shouldBe "Completed"
-    inputArgs.userIdOverride.get shouldBe overrideUserId
-
-    verify(mockLogger).info(s"Updating consignment status: Upload for consignment: $consignmentId")
-    verify(mockLogger, times(0)).isErrorEnabled
-  }
-
-  "updateConsignmentStatus" should "throw an error when fails to update" in {
-    val consignmentId = UUID.randomUUID()
-    val overrideUserId = UUID.randomUUID()
-    val mockLogger = mock[UnderlyingLogger]
-
-    when(mockLogger.isInfoEnabled()).thenReturn(true)
-
-    mockKeycloakResponse()
-
-    doAnswer(() => Future(GraphQlResponse[ucs.Data](None, Nil)))
-      .when(updateConsignmentStatusClient)
-      .getResult[Identity](any[BearerAccessToken], any[Document], any[Option[ucs.Variables]])(any[SttpBackend[Identity, Any]], any[ClassTag[Identity[_]]])
-
-    val api = setUpPersistenceApi(mockLogger)
-
-    val exception = intercept[RuntimeException] {
-      api.updateConsignmentStatus(ConsignmentStatusInput(consignmentId, "Upload", Some("Completed"), Some(overrideUserId), None)).unsafeRunSync()
-    }
-
-    verify(mockLogger).info(s"Updating consignment status: Upload for consignment: $consignmentId")
-    exception.getMessage shouldBe s"Unable to update consignment status: $consignmentId"
   }
 
   "getConsignmentDetails" should "return details for a consignment given a consignment id" in {
@@ -328,7 +279,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
 
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
-    api.addState(consignmentId, stateType, addStateValue).unsafeRunSync()
+    api.addState(consignmentId, stateType, addStateValue, Some(userId)).unsafeRunSync()
     inputVariablesCaptor.getValue.get.consignmentId shouldBe consignmentId
     addInputVariablesCaptor.getValue.get.addConsignmentStatusInput.consignmentId shouldBe consignmentId
     addInputVariablesCaptor.getValue.get.addConsignmentStatusInput.statusType shouldEqual stateType.id
@@ -356,7 +307,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
     val exception = intercept[RuntimeException] {
-      api.addState(consignmentId, stateType, addStateValue).unsafeRunSync()
+      api.addState(consignmentId, stateType, addStateValue, Some(userId)).unsafeRunSync()
     }
 
     exception.getMessage shouldBe s"Unable to add consignment status: $consignmentId"
@@ -382,7 +333,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
     val exception = intercept[RuntimeException] {
-      api.addState(consignmentId, stateType, addStateValue).unsafeRunSync()
+      api.addState(consignmentId, stateType, addStateValue, Some(userId)).unsafeRunSync()
     }
 
     exception.getMessage shouldBe s"Failed to retrieve state for consignment: $consignmentId"
@@ -406,7 +357,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
     val exception = intercept[StateChangeException] {
-      api.addState(consignmentId, stateType, addStateValue).unsafeRunSync()
+      api.addState(consignmentId, stateType, addStateValue, Some(userId)).unsafeRunSync()
     }
 
     exception.getMessage shouldBe s"${stateType.id} state change ${addStateValue.value} for $consignmentId not allowed"
@@ -432,7 +383,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
 
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
-    api.updateState(consignmentId, stateType, CompletedValue).unsafeRunSync()
+    api.updateState(consignmentId, stateType, CompletedValue, Some(userId)).unsafeRunSync()
     inputVariablesCaptor.getValue.get.consignmentId shouldBe consignmentId
     updateInputVariablesCaptor.getValue.get.updateConsignmentStatusInput.consignmentId shouldBe consignmentId
     updateInputVariablesCaptor.getValue.get.updateConsignmentStatusInput.statusType shouldEqual stateType.id
@@ -461,7 +412,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
     val exception = intercept[RuntimeException] {
-      api.updateState(consignmentId, stateType, updateStateValue).unsafeRunSync()
+      api.updateState(consignmentId, stateType, updateStateValue, Some(userId)).unsafeRunSync()
     }
 
     exception.getMessage shouldBe s"Unable to update consignment status: $consignmentId"
@@ -487,7 +438,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
     val exception = intercept[RuntimeException] {
-      api.updateState(consignmentId, stateType, updateStateValue).unsafeRunSync()
+      api.updateState(consignmentId, stateType, updateStateValue, Some(userId)).unsafeRunSync()
     }
 
     exception.getMessage shouldBe s"Failed to retrieve state for consignment: $consignmentId"
@@ -511,7 +462,7 @@ class GraphQlApiSpec extends ExternalServiceSpec {
     when(mockLogger.isInfoEnabled()).thenReturn(true)
 
     val exception = intercept[StateChangeException] {
-      api.updateState(consignmentId, stateType, updateStateValue).unsafeRunSync()
+      api.updateState(consignmentId, stateType, updateStateValue, Some(userId)).unsafeRunSync()
     }
 
     exception.getMessage shouldBe s"${stateType.id} state change ${updateStateValue.value} for $consignmentId not allowed"

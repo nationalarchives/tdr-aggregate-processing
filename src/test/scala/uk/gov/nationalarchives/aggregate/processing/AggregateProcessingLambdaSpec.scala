@@ -119,7 +119,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       validateErrorBucketPutRequests(consignmentId2, numberOfErrors = 0)
 
       validatePublishSnsMessageRequests(numberOfRequests = 2)
-      validatePersistenceRequests(16)
+      validatePersistenceRequests(18)
       validateErrorBucketPutRequests(consignmentId1, numberOfErrors = 0)
     }
 
@@ -182,7 +182,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       validateMetadataReadRequests(numberOfRequests = 0, metadataObjectKey = metadataObjectKey(consignmentId))
       validateNoObjectTagging(metadataObjectKey(consignmentId), recordObjectKey(consignmentId))
       validateTriggerStepFunctionRequests(consignmentId, numberOfRequests = 0)
-      validatePersistenceRequests(4)
+      validatePersistenceRequests(5)
       validatePublishSnsMessageRequests()
       validateErrorBucketPutRequests(consignmentId, numberOfErrors = 2)
       validateGetTaggingRequests(metadataObjectKey(consignmentId), 0, recordObjectKey(consignmentId), 0)
@@ -220,7 +220,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       validateMetadataReadRequests(numberOfRequests = 0, metadataObjectKey = metadataObjectKey(consignmentId))
       validateNoObjectTagging(metadataObjectKey(consignmentId), recordObjectKey(consignmentId))
       validateTriggerStepFunctionRequests(consignmentId, numberOfRequests = 0)
-      validatePersistenceRequests(4)
+      validatePersistenceRequests(5)
       validatePublishSnsMessageRequests()
       validateErrorBucketPutRequests(consignmentId, numberOfErrors = 2)
       validateGetTaggingRequests(metadataObjectKey(consignmentId), 0, recordObjectKey(consignmentId), 0)
@@ -248,7 +248,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
       validateMetadataReadRequests(numberOfRequests = 0, metadataObjectKey = metadataObjectKey(consignmentId))
       validateNoObjectTagging(metadataObjectKey(consignmentId), recordObjectKey(consignmentId))
       validateTriggerStepFunctionRequests(consignmentId, numberOfRequests = 0)
-      validatePersistenceRequests(4)
+      validatePersistenceRequests(5)
       validatePublishSnsMessageRequests()
       validateErrorBucketPutRequests(consignmentId, numberOfErrors = 2)
       validateGetTaggingRequests(metadataObjectKey(consignmentId), 0, recordObjectKey(consignmentId), 0)
@@ -338,7 +338,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
 
       new AggregateProcessingLambda().handleRequest(sqsEvent, mockContext)
 
-      val numberOfPersistenceRequests = if (assetSource == NetworkDrive.id) 6 else 4
+      val numberOfPersistenceRequests = if (assetSource == NetworkDrive.id) 7 else 5
 
       validateGetObjectKeysRequests(consignmentId, assetSource = assetSource)
       validateMetadataReadRequests(metadataObjectKey = metadataObjectKey(consignmentId))
@@ -388,7 +388,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
         validateGetObjectKeysRequests(consignmentId, assetSource = assetSource)
         validateMetadataReadRequests(metadataObjectKey = metadataObjectKey(consignmentId))
         validateTriggerStepFunctionRequests(consignmentId, numberOfRequests = 2)
-        validatePersistenceRequests(11)
+        validatePersistenceRequests(12)
         validatePublishSnsMessageRequests()
         validateErrorBucketPutRequests(consignmentId, numberOfErrors = 0)
         validateGetTaggingRequests(metadataObjectKey(consignmentId), 2, recordObjectKey(consignmentId), 0)
@@ -449,7 +449,7 @@ class AggregateProcessingLambdaSpec extends ExternalServiceSpec with TableDriven
     validateMetadataReadRequests(metadataObjectKey = metadataObjectKey)
     validateTriggerStepFunctionRequests(consignmentId, numberOfRequests = 0)
     validatePublishSnsMessageRequests()
-    validatePersistenceRequests(6)
+    validatePersistenceRequests(7)
     validateErrorBucketPutRequests(consignmentId, numberOfErrors = 2)
     validateGetTaggingRequests(metadataObjectKey, 2, recordObjectKey, 1)
     validatePutTaggingRequests(metadataObjectKey, 1, recordObjectKey, 1, expectedPutTagsRequestXml)

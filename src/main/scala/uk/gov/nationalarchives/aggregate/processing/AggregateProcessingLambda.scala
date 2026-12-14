@@ -8,14 +8,13 @@ import com.amazonaws.services.lambda.runtime.events.SQSEvent.SQSMessage
 import com.amazonaws.services.lambda.runtime.{Context, RequestHandler}
 import com.typesafe.config.{Config, ConfigFactory}
 import com.typesafe.scalalogging.Logger
-import graphql.codegen.GetConsignment.getConsignment.GetConsignment.ConsignmentStatuses
-import graphql.codegen.types.{AddFileAndMetadataInput, ConsignmentStatusInput, UpdateParentFolderInput}
+import graphql.codegen.types.{AddFileAndMetadataInput, UpdateParentFolderInput}
 import io.circe._
 import io.circe.generic.semiauto.deriveDecoder
 import io.circe.parser._
 import uk.gov.nationalarchives.aggregate.processing.AggregateProcessingLambda._
 import uk.gov.nationalarchives.aggregate.processing.config.ApplicationConfig.draftMetadataBucket
-import uk.gov.nationalarchives.aggregate.processing.modules.Common.ProcessErrorType.{ClientDataLoadError, ObjectCountError, S3Error, StateError, UploadError}
+import uk.gov.nationalarchives.aggregate.processing.modules.Common.ProcessErrorType.{ClientDataLoadError, ObjectCountError, S3Error, StateError}
 import uk.gov.nationalarchives.aggregate.processing.modules.Common.ProcessErrorValue.{Failure, Incorrect, Mismatch, ReadError}
 import uk.gov.nationalarchives.aggregate.processing.modules.Common.ProcessType.{AggregateProcessing, AssetProcessing}
 import uk.gov.nationalarchives.aggregate.processing.modules.ErrorHandling
@@ -29,7 +28,7 @@ import uk.gov.nationalarchives.aggregate.processing.utilities.DraftMetadataCSVWr
 import uk.gov.nationalarchives.aws.utils.s3.{S3Clients, S3Utils}
 import uk.gov.nationalarchives.tdr.common.utils.objectkeycontext
 import uk.gov.nationalarchives.tdr.common.utils.objectkeycontext.ObjectCategories.{DryRunMetadata, ObjectCategory}
-import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.{AssetProcessingType, ClientChecksType, UploadType}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.AssetProcessingType
 import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.{CompletedValue, CompletedWithIssuesValue, InProgressValue}
 
 import java.nio.file.Path
@@ -75,7 +74,7 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     val allObjectsExpectedCount = event.loadedNumberOfFiles
     logger.info(s"Starting processing consignment: $consignmentId")
     for {
-      correctState <- updateState(consignmentId)
+      correctState <- updateState(consignmentId, userId)
       s3MetadataObjects <- IO(s3Utils.listAllObjectsWithPrefix(sourceBucket, objectsPrefix))
       metadataObjectKeys = s3MetadataObjects.map(_.key())
       metadataObjectKeysCount = metadataObjectKeys.size
@@ -107,8 +106,8 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
     } yield orchestrationResult
   }
 
-  private def updateState(consignmentId: UUID): IO[Boolean] =
-    IO.defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue))
+  private def updateState(consignmentId: UUID, userOverrideId: UUID): IO[Boolean] =
+    IO.defer(persistenceApi.addState(consignmentId, AssetProcessingType, InProgressValue, Some(userOverrideId)))
       .map(_ => true)
       .handleErrorWith { err =>
         IO(logger.error(err.getMessage)).map(_ => false)
@@ -164,7 +163,7 @@ class AggregateProcessingLambda extends RequestHandler[SQSEvent, Unit] {
       errors = assetProcessingErrors(assets)
       suppliedMetadata = assets.exists(_.suppliedMetadata.nonEmpty)
       status = if (errors) CompletedWithIssuesValue else CompletedValue
-      _ <- persistenceApi.updateState(consignmentId, AssetProcessingType, status)
+      _ <- persistenceApi.updateState(consignmentId, AssetProcessingType, status, Some(userId))
       _ <- if (errors || dryRun) IO.unit else persist(assets, suppliedMetadata)
     } yield AssetProcessingResult(errors, suppliedMetadata)).handleErrorWith { err =>
       val error = AggregateProcessingError(Some(consignmentId), s"$AggregateProcessing.$AssetProcessing.$Failure", err.getMessage)
