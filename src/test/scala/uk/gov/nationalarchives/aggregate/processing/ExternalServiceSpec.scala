@@ -2,11 +2,12 @@ package uk.gov.nationalarchives.aggregate.processing
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock._
-import com.github.tomakehurst.wiremock.stubbing.StubMapping
+import com.github.tomakehurst.wiremock.stubbing.{Scenario, StubMapping}
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.time.{Millis, Seconds, Span}
 import org.scalatest.{BeforeAndAfterAll, BeforeAndAfterEach}
+import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusTypes.AssetProcessingType
 import uk.gov.nationalarchives.tdr.common.utils.statuses.StatusValues.{CompletedValue, InProgressValue, StatusValue}
 
 import java.util.UUID
@@ -73,6 +74,7 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
 
   override def beforeEach(): Unit = {
     setupSsmServer()
+    wiremockGraphqlServer.resetScenarios()
   }
 
   override def afterEach(): Unit = {
@@ -119,8 +121,85 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
       .willReturn(okJson("""{"data": {"updateClientSideDraftMetadataFileName": 1}}""".stripMargin))
   )
 
-  def mockGraphQlGetConsignmentResponse(uploadStatusValue: StatusValue = CompletedValue, clientChecksStatusValue: StatusValue = InProgressValue): StubMapping = {
-    val consignmentId = UUID.randomUUID()
+  val getConsignmentStatusOperation = "(?s).*\\bgetConsignmentStatus\\s*\\(.*"
+
+  def mockGraphQlGetConsignmentStatuses(
+      consignmentId: UUID,
+      uploadStatusValue: StatusValue = InProgressValue,
+      assetProcessingValue: Option[StatusValue]
+  ): StubMapping = {
+
+    val userId = UUID.randomUUID()
+    val scenarioName = s"Asset processing status for $consignmentId"
+    val assetProcessingStarted = "Asset processing started"
+
+    def assetProcessingStatus(value: Option[StatusValue]): String = if (value.isEmpty) ""
+    else {
+      s""",{
+        "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+        "consignmentId": "$consignmentId",
+        "statusType": "${AssetProcessingType.id}",
+        "value": "${value.get.value}",
+        "createdDatetime": "2020-01-01T09:00:00Z"
+      }"""
+    }
+
+    def response(value: String): String = {
+      s"""{
+         |  "data": {
+         |    "getConsignment": {
+         |      "consignmentid": "$consignmentId",
+         |      "userid": "$userId",
+         |      "consignmentReference": "Consignment-Ref",
+         |      "transferringBodyName": "transferringBodyName",
+         |      "consignmentStatuses": [
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "Upload",
+         |          "value": "${uploadStatusValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        },
+         |        {
+         |          "consignmentStatusId": "31657058-a8f7-4b1a-b2d7-529d212a7718",
+         |          "consignmentId": "$consignmentId",
+         |          "statusType": "ClientChecks",
+         |          "value": "${InProgressValue.value}",
+         |          "createdDatetime": "2020-01-01T09:00:00Z"
+         |        }
+         |        $value
+         |      ]
+         |    }
+         |  }
+         |}""".stripMargin
+    }
+
+    wiremockGraphqlServer.stubFor(
+      post(urlEqualTo(graphQlPath))
+        .withRequestBody(matching(getConsignmentStatusOperation))
+        .withRequestBody(containing(consignmentId.toString))
+        .inScenario(scenarioName)
+        .whenScenarioStateIs(Scenario.STARTED)
+        .willSetStateTo(assetProcessingStarted)
+        .willReturn(okJson(response("")))
+    )
+
+    wiremockGraphqlServer.stubFor(
+      post(urlEqualTo(graphQlPath))
+        .withRequestBody(matching(getConsignmentStatusOperation))
+        .withRequestBody(containing(consignmentId.toString))
+        .inScenario(scenarioName)
+        .whenScenarioStateIs(assetProcessingStarted)
+        .willReturn(okJson(response(assetProcessingStatus(assetProcessingValue))))
+    )
+  }
+
+  def mockGraphQlGetConsignmentResponse(
+      consignmentId: UUID,
+      uploadStatusValue: StatusValue = CompletedValue,
+      clientChecksStatusValue: StatusValue = InProgressValue
+  ): StubMapping = {
+    val getConsignmentOperation = "(?s).*\\bgetConsignment\\s*\\(.*"
     val userId = UUID.randomUUID()
 
     val getConsignmentResponse: String = {
@@ -154,7 +233,8 @@ class ExternalServiceSpec extends AnyFlatSpec with BeforeAndAfterEach with Befor
 
     wiremockGraphqlServer.stubFor(
       post(urlEqualTo(graphQlPath))
-        .withRequestBody(containing("getConsignment"))
+        .withRequestBody(matching(getConsignmentOperation))
+        .withRequestBody(notMatching(getConsignmentStatusOperation))
         .willReturn(okJson(getConsignmentResponse))
     )
   }
