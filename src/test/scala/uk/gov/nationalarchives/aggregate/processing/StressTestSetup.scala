@@ -20,7 +20,7 @@ object StressTestSetup extends App {
    * 5. Add AWS credentials giving permission to put objects into the relevant S3 bucket
    * 6. Run the app to upload the generated records / metadata to the S3 bucket
    * 7. Update the consignment statuses to get the transfer into the correct state to trigger processing:
-   *    - Upload = Completed
+   *    - Upload = InProgress
    *    - ClientChecks = InProgress
    * 8. Send SQS message to trigger the lambda to process the consignment
    * 9. Enable AWS GuardDuty malware scan on the S3 bucket: AWS Console -> GuardDuty -> Malware Protection -> S3
